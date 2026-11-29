@@ -5,7 +5,7 @@ description: What changed in each Lite Lobby version on the Workshop.
 
 What changed in each [Lite Lobby version on the Workshop](https://reforger.armaplatform.com/workshop/699319AAA5BFC57F), newest first.
 
-## 1.2.0 {#v1-2-0}
+## 1.2.0 — 29 November 2026 {#v1-2-0}
 
 - Added lines on the map: hold **Ctrl** and click to start a line in the color last chosen for a marker, click to add straight segments, double click to change the line's color in the **Map line** dialog (the line shows each color as you pick it), press **Enter** to send it. **Backspace** removes the last point, **Esc** cancels the line.
 - Lines can be drawn before the game and during the freeze time; once the freeze time ends no new lines can be drawn, but lines can still be removed.
@@ -15,6 +15,8 @@ What changed in each [Lite Lobby version on the Workshop](https://reforger.armap
 - Up to 20 lines per player and 150 per side, 64 points per line. Lines come back with a session resume.
 - The **Communications** briefing entry explains the line keys.
 - The **Insert marker** dialog shows a larger marker preview and larger icons in its **Type** and **Color** lists.
+- `LL_GameMode_Lobby.et` now has team kill punishment off (**Enable Team Kill Punishment** on `SCR_AdditionalGameModeSettingsComponent`): players are no longer kicked automatically for teamkills. The Game Master can turn it back on with **Punish team-killing**.
+- `LL_GameMode_Lobby.et` now has supplies off (**Disabled Resource Types**: `SUPPLIES`): arsenals, healing, repair, refuelling and building cost no supplies. The Game Master can turn them back on with **Global supply usage**.
 
 ## 1.1.2 — 7 November 2026 {#v1-1-2}
 
