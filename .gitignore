@@ -3,3 +3,8 @@ Lite Lobby/UserMaps.desc
 uplink/ll-uplink
 uplink/ll-uplink.exe
 uplink/ll-uplink-linux-amd64*
+uplink/ll-verify
+uplink/ll-verify.exe
+uplink/ll-verify-linux-amd64*
+uplink/ll-verify-testsite
+uplink/ll-verify-testsite.exe
