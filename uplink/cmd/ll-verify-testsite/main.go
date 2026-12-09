@@ -1,5 +1,5 @@
 // Command ll-verify-testsite serves the website side of ll-verify/1 over https for test hosts.
-// It writes its self-signed certificate to -dir/testsite.crt, for SSL_CERT_FILE to trust.
+// It keeps its self-signed certificate in -dir/testsite.crt, for SSL_CERT_FILE to trust.
 package main
 
 import (
@@ -29,7 +29,7 @@ var version = "dev"
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8443", "address to serve https on")
-	dir := flag.String("dir", ".", "folder for testsite.crt")
+	dir := flag.String("dir", ".", "folder for testsite.crt and testsite.key, created if missing")
 	delay := flag.Duration("delay", 0, "wait this long before every answer")
 	refuse := flag.Bool("refuse", false, "refuse every signature")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -96,7 +96,7 @@ func main() {
 		log.Info("report", "server", server, "body", body)
 	}
 
-	cert, err := writeCertificate(filepath.Join(*dir, "testsite.crt"))
+	cert, err := certificate(*dir)
 	if err != nil {
 		log.Error("certificate", "error", err)
 		os.Exit(1)
@@ -126,7 +126,17 @@ func carriesSecret(r verifytest.Request) bool {
 	return false
 }
 
-func writeCertificate(path string) (tls.Certificate, error) {
+// certificate reuses the one an earlier start wrote: a running ll-verify reads the certificates
+// it trusts once, so a new one on every restart would fail each scenario's connections and
+// answer them from memory.
+func certificate(dir string) (tls.Certificate, error) {
+	crtFile, keyFile := filepath.Join(dir, "testsite.crt"), filepath.Join(dir, "testsite.key")
+	if cert, err := tls.LoadX509KeyPair(crtFile, keyFile); err == nil && time.Now().Add(time.Hour).Before(cert.Leaf.NotAfter) {
+		return cert, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return tls.Certificate{}, err
+	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return tls.Certificate{}, err
@@ -151,7 +161,14 @@ func writeCertificate(path string) (tls.Certificate, error) {
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return tls.Certificate{}, err
+	}
+	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+		return tls.Certificate{}, err
+	}
+	if err := os.WriteFile(crtFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
 		return tls.Certificate{}, err
 	}
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil

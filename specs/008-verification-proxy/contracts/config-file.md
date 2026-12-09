@@ -42,6 +42,10 @@ The four endpoints are the paths the game server requests on the program, which 
 the paths the program requests on the website. They must match the game server's own
 `PlayerEndpoint`, `UnitsEndpoint` and `SeasonEndpoint`.
 
+Each endpoint is one or more segments of `A-Z`, `a-z`, `0-9`, `.`, `_`, `~` and `-`, joined
+by single `/`: no leading or trailing `/`, no empty, `.` or `..` segment, no query. The four
+must all differ.
+
 ## Listening
 
 **Under systemd socket activation** (`LISTEN_PID` and `LISTEN_FDS` set for this process),

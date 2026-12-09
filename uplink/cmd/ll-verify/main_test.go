@@ -361,3 +361,44 @@ func TestInheritedSockets(t *testing.T) {
 		}
 	})
 }
+
+func TestUnsentBodyDoesNotHoldAConnection(t *testing.T) {
+	website := httptest.NewTLSServer(verifytest.NewSite(map[string]string{"server-1": testKey}, nil))
+	defer website.Close()
+	transport := website.Client().Transport.(*http.Transport).Clone()
+	port := freePort(t)
+	path := writeConfig(t, website.URL, t.TempDir(), port, 0o600)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, path, transport, slog.New(slog.DiscardHandler)) }()
+	defer func() {
+		cancel()
+		<-done
+	}()
+
+	var c net.Conn
+	var err error
+	for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(20 * time.Millisecond) {
+		if c, err = net.Dial("tcp4", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	start := time.Now()
+	fmt.Fprintf(c, "GET /api/gameserver/player HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1\r\n\r\n")
+	limit := 2*time.Second + writeSlack
+	c.SetReadDeadline(start.Add(limit + 3*time.Second))
+	answer, err := io.ReadAll(c)
+	if err != nil {
+		t.Fatalf("connection still open after %v: %v", time.Since(start), err)
+	}
+	if !strings.HasPrefix(string(answer), "HTTP/1.1 400 ") {
+		t.Fatalf("answer %q", answer)
+	}
+	if took := time.Since(start); took > limit+time.Second {
+		t.Fatalf("connection held %v", took)
+	}
+}

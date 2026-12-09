@@ -96,6 +96,7 @@ The protocol and its test vectors are in
 ```sh
 cd uplink
 CGO_ENABLED=0 go build -trimpath -o ll-verify ./cmd/ll-verify
+install -m 755 ll-verify /usr/local/bin/ll-verify
 ```
 
 Or take `ll-verify-linux-amd64` and `ll-verify-linux-amd64.sha256` from a release:

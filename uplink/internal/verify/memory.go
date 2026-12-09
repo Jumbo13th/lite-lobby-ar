@@ -114,10 +114,15 @@ func (m *Memory) Purge() int {
 
 // WriteDue batches changes into at most one write every 10 seconds.
 func (m *Memory) WriteDue() error {
+	_, err := m.writeDue()
+	return err
+}
+
+func (m *Memory) writeDue() (bool, error) {
 	m.writeMu.Lock()
 	defer m.writeMu.Unlock()
 	if !m.lastWrite.IsZero() && m.now().Sub(m.lastWrite) < writeEvery {
-		return nil
+		return false, nil
 	}
 	return m.writeLocked()
 }
@@ -126,7 +131,8 @@ func (m *Memory) WriteDue() error {
 func (m *Memory) Flush() error {
 	m.writeMu.Lock()
 	defer m.writeMu.Unlock()
-	return m.writeLocked()
+	_, err := m.writeLocked()
+	return err
 }
 
 // Run writes due changes and purges hourly until ctx ends; a write failure is logged once
@@ -146,22 +152,25 @@ func (m *Memory) Run(ctx context.Context, log *slog.Logger) {
 			m.Purge()
 			lastPurge = m.now()
 		}
-		err := m.WriteDue()
+		// A failed write starts the batching interval too, so the ticks right after it skip
+		// writing; only a write that happened ends the failure.
+		wrote, err := m.writeDue()
 		switch {
 		case err != nil && !failing:
 			log.Warn("memory not written", "error", err)
-		case err == nil && failing:
+			failing = true
+		case wrote && failing:
 			log.Info("memory written again")
+			failing = false
 		}
-		failing = err != nil
 	}
 }
 
-func (m *Memory) writeLocked() error {
+func (m *Memory) writeLocked() (bool, error) {
 	m.mu.Lock()
 	if !m.dirty {
 		m.mu.Unlock()
-		return nil
+		return false, nil
 	}
 	data, err := json.Marshal(memoryFile{Version: memoryVersion, Answers: m.answers})
 	m.dirty = false
@@ -174,8 +183,9 @@ func (m *Memory) writeLocked() error {
 		m.mu.Lock()
 		m.dirty = true
 		m.mu.Unlock()
+		return false, err
 	}
-	return err
+	return true, nil
 }
 
 func writeAtomic(dir, name string, data []byte) error {

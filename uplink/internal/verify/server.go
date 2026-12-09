@@ -151,11 +151,13 @@ func (s *Server) player(w http.ResponseWriter, id string) {
 
 func (s *Server) list(w http.ResponseWriter, endpoint string) {
 	if s.isLive() && s.take() {
-		a, kind, _ := s.ask(context.Background(), endpoint, "", listLimit)
+		a, kind, slow := s.ask(context.Background(), endpoint, "", listLimit)
 		s.release()
 		switch {
 		case kind != "":
 		case a.Status == http.StatusOK && json.Valid(a.Body):
+			// The game sends lists through the same one-at-a-time queue as its checks.
+			s.usedSlow(slow)
 			pass(w, a)
 			return
 		case a.Status == http.StatusOK:

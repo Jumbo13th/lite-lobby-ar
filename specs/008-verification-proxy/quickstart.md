@@ -27,21 +27,23 @@ including inherited sockets bound elsewhere.
 - A Linux test host running the demo world (`Missions/LobbyDemo.conf`) on a dedicated
   server with the player-verification integration enabled.
 - One test account.
-- `ll-verify` and `ll-verify-testsite` from a release, or built with
-  `CGO_ENABLED=0 GOOS=linux go build ./cmd/...`.
+- `ll-verify` from a release, and `ll-verify-testsite`, which releases do not carry. Build
+  both in `uplink/` with
+  `mkdir -p bin && CGO_ENABLED=0 GOOS=linux go build -trimpath -o bin/ ./cmd/ll-verify ./cmd/ll-verify-testsite`.
 
 **Setup:**
-1. Start the test website. It writes `testsite.crt` next to itself and serves the contract on
-   `https://127.0.0.1:8443`:
-   `ll-verify-testsite -listen 127.0.0.1:8443 -dir /tmp/ts -key server-1=<key>`
+1. Start the test website with the test account registered. It serves the contract on
+   `https://127.0.0.1:8443`, creates `/tmp/ts` if needed and keeps its certificate there
+   across restarts, so a running `ll-verify` keeps trusting it:
+   `ll-verify-testsite -listen 127.0.0.1:8443 -dir /tmp/ts -key server-1=<key> -player <identity>=<callsign>:<TAG>`
 2. Write the program's configuration per [contracts/config-file.md](contracts/config-file.md)
    (`Website` `https://127.0.0.1:8443`, one server `server-1`, port `18101`), and start it
    with `SSL_CERT_FILE=/tmp/ts/testsite.crt`.
 3. Point the game server at it: `ApiUrl http://127.0.0.1:18101`, `Secret` = the local
    secret, `TimeoutSeconds 30`. Restart the game server.
-4. Register the test account on the test website: `-player <identity>=<callsign>`.
 
-**Scenarios** (restart `ll-verify-testsite` with different switches between them):
+**Scenarios** (restart `ll-verify-testsite` between them, with the switches from step 1 plus
+the scenario's own):
 
 | Scenario | Switch | Expected | Proves |
 |----------|--------|----------|--------|

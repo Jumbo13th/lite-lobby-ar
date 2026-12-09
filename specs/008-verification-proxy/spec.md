@@ -336,6 +336,8 @@ old secret.
   deadline (0.5 s at the default), remembered players MUST be answered from memory without
   asking the website.
   - A slow answer is still used for its own check.
+  - A slow units list or season standings counts too: the game sends them through the same
+    queue.
   - This lasts until a background check of the website succeeds within a quarter of the
     deadline.
   - A website that answers, but slowly, would otherwise hold the game's one-at-a-time queue

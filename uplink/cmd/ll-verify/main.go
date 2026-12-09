@@ -99,12 +99,18 @@ func run(ctx context.Context, configPath string, transport http.RoundTripper, lo
 	var limited []net.Listener
 	for i, sc := range cfg.Servers {
 		s := vs[i]
+		longestAnswer := time.Duration(sc.DeadlineSeconds)*time.Second + writeSlack
 		hs := &http.Server{
 			Handler:           s,
 			ReadHeaderTimeout: headerTimeout,
-			MaxHeaderBytes:    maxHeaderBytes,
-			WriteTimeout:      time.Duration(sc.DeadlineSeconds)*time.Second + writeSlack,
-			ErrorLog:          stdlog.New(io.Discard, "", 0),
+			// net/http drains a declared body the handler refused and sets no read deadline
+			// for it, so a client that never sends the body would hold one of the port's
+			// connections. A read deadline passing mid-check cancels only the request's
+			// context, which checks do not use, so it can equal WriteTimeout.
+			ReadTimeout:    longestAnswer,
+			MaxHeaderBytes: maxHeaderBytes,
+			WriteTimeout:   longestAnswer,
+			ErrorLog:       stdlog.New(io.Discard, "", 0),
 			ConnState: func(_ net.Conn, st http.ConnState) {
 				switch st {
 				case http.StateNew:

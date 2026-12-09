@@ -156,7 +156,9 @@ Sent every 30 seconds for each game server. The body is `application/json` of at
 | `413` | `Content-Length` is missing or over 1,024 |
 | `429` | a report from this server was accepted less than 10 seconds ago |
 
-A report that is not accepted is not sent again; its counts are added to the next one.
+A report that is not accepted is not sent again; its counts are added to the next one. A
+`204` lost on the way counts as not accepted, so the website may count those events twice.
+This is accepted: the counts only feed alerts.
 
 What the website does with reports (when it alerts, and whom) is up to the website. The
 program never contacts anything but the website.

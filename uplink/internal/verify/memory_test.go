@@ -1,6 +1,8 @@
 package verify
 
 import (
+	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -246,4 +248,51 @@ func TestMemoryFileMode(t *testing.T) {
 	if perm := info.Mode().Perm(); perm != 0o600 {
 		t.Fatalf("memory file mode %04o, want 0600", perm)
 	}
+}
+
+func TestMemoryReportsRecoveryOnlyAfterAWrite(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "state")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	clock := newFakeClock()
+	m := loadMemory(t, dir, clock)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	m.Remember(testIdentity, remembered("first"))
+
+	logs := &syncBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.Run(ctx, slog.New(slog.NewTextHandler(logs, nil))); close(done) }()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool { return strings.Contains(logs.String(), "memory not written") })
+
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if strings.Contains(logs.String(), "memory written again") {
+		t.Fatalf("recovery reported while writes were only batched: %s", logs.String())
+	}
+	clock.Advance(writeEvery)
+	waitFor(t, func() bool { return strings.Contains(logs.String(), "memory written again") })
+	if _, err := os.Stat(filepath.Join(dir, memoryName)); err != nil {
+		t.Fatalf("recovery reported without a file: %v", err)
+	}
+	if n := strings.Count(logs.String(), "memory not written"); n != 1 {
+		t.Fatalf("the failure was logged %d times: %s", n, logs.String())
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	for start := time.Now(); time.Since(start) < 5*time.Second; time.Sleep(50 * time.Millisecond) {
+		if cond() {
+			return
+		}
+	}
+	t.Fatal("condition not met within 5 s")
 }

@@ -86,6 +86,10 @@ Counts not yet accepted survive a restart:
 Without this, answers given from memory before a restart (for example under a refused key)
 would never reach the website's alerts.
 
+Counts are lost if the program crashes before they are written. This is accepted: a
+condition that lasts shows again in the next reports, and a program that stays down stops
+reporting, which the website alerts on.
+
 ## Local request handling
 
 **Every request:**
@@ -111,6 +115,8 @@ would never reach the website's alerts.
      player → `200` from memory; otherwise → `503 {"error":"unavailable"}`.
 
 **Units and season paths:**
-8. **Mode `live`:** a signed `GET`. A `200` with a JSON body is passed through; anything else
-   is counted, switches the mode, and answers `503`.
+8. **Mode `live`:** a signed `GET`. A `200` with a JSON body is passed through; if it took
+   longer than a quarter of the deadline it also counts `timeout` + 1 and switches the mode to
+   `memory`, since the game sends lists through the same one-at-a-time queue as its checks.
+   Anything else is counted, switches the mode, and answers `503`.
 9. **Mode `memory`:** `503`.

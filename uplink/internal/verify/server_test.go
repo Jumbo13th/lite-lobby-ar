@@ -690,3 +690,24 @@ func TestSlowBackgroundCheckKeepsMemoryMode(t *testing.T) {
 		t.Fatal("a quick background check did not return the server to live")
 	}
 }
+
+func TestSlowListSwitchesToMemory(t *testing.T) {
+	f := newFixture(t)
+	s := f.servers[0]
+	if w := f.check(s, knownID); w.Code != http.StatusOK {
+		t.Fatalf("first check %d", w.Code)
+	}
+	f.site.SetDelay(400 * time.Millisecond)
+	expect(t, f.get(s, "/api/gameserver/units?secret="+testSecretA), http.StatusOK, `{"units":[{"name":"Unit TU","tag":"TU"}]}`)
+	if f.live(s) {
+		t.Fatal("a list slower than a quarter of the deadline kept the server live")
+	}
+	if c := f.counts(s); c.Failures.Timeout != 1 {
+		t.Fatalf("counts %+v", c)
+	}
+	start := time.Now()
+	expect(t, f.check(s, knownID), http.StatusOK, servedKnown)
+	if took := time.Since(start); took > 100*time.Millisecond {
+		t.Fatalf("a remembered player waited %v behind the slow list", took)
+	}
+}

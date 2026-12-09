@@ -315,6 +315,27 @@ counts reported to the website.
   - wired in `uplink/cmd/ll-verify/main.go`;
   - tests in `uplink/internal/verify/report_test.go`.
 
+## Phase 10: Fixes from review
+
+- [X] T039 [US4] In `uplink/cmd/ll-verify/main.go`, set each port's `ReadTimeout` to its
+  `WriteTimeout`: net/http drains a refused request's declared body with no read deadline, so
+  a client that never sends it held a connection slot. Test it in
+  `uplink/cmd/ll-verify/main_test.go`.
+- [X] T040 [P] [US1] In `uplink/internal/verify/memory.go`, log "memory written again" only
+  after a write happened, not after a tick the batching skipped. Test it in
+  `uplink/internal/verify/memory_test.go`.
+- [X] T041 [P] [US1] Apply FR-016's slow-answer rule to the units and season paths in
+  `uplink/internal/verify/server.go` and data-model.md; test it in
+  `uplink/internal/verify/server_test.go`.
+- [X] T042 [P] Make `ll-verify-testsite` create `-dir` and reuse its certificate and key across
+  restarts, with a test; fix the quickstart's build command (releases carry only
+  `ll-verify`), register the tagged test account at the first start, and keep the setup's
+  switches on scenario restarts.
+- [X] T043 [P] Document the endpoint syntax and uniqueness in contracts/config-file.md; the
+  install step after a source build in `uplink/README.md`; the accepted loss of counts on a
+  crash (data-model.md) and the accepted double count after a lost `204`
+  (contracts/verification-protocol.md); qualify the changelog lines in English and Russian.
+
 ---
 
 ## Dependencies & Execution Order
