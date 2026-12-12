@@ -3,6 +3,8 @@
 // without ever re-sending, so a switching player would lose every faction marker until
 // reconnect. The dedicated server keeps every marker (the receipt filter only runs on
 // machines with UI). A listen host prunes its own arrays when the host switches.
+// The join snapshot has no recipient, so it carries only markers with no side; a side's
+// existing markers reach a player when a slot gives them that side (SyncFactionMarkers_S).
 
 modded class SCR_MapMarkerManagerComponent
 {
@@ -155,6 +157,46 @@ modded class SCR_MapMarkerManagerComponent
 		{
 			if (marker && marker.GetMarkerFactionFlags() != 0 && marker.IsFaction(factionIndex))
 				outMarkers.Insert(marker);
+		}
+	}
+
+	protected bool m_bLLWritingJoinData;
+
+	// Vanilla's writer stays: it takes both its count and its entries from the two
+	// accessors below, so filtering their copies keeps the snapshot consistent.
+	override protected bool RplSave(ScriptBitWriter writer)
+	{
+		m_bLLWritingJoinData = true;
+		bool written = super.RplSave(writer);
+		m_bLLWritingJoinData = false;
+		return written;
+	}
+
+	override array<SCR_MapMarkerBase> GetStaticMarkers()
+	{
+		array<SCR_MapMarkerBase> markers = super.GetStaticMarkers();
+		if (m_bLLWritingJoinData)
+			LL_RemoveSideMarkers(markers);
+
+		return markers;
+	}
+
+	override array<SCR_MapMarkerBase> GetDisabledMarkers()
+	{
+		array<SCR_MapMarkerBase> markers = super.GetDisabledMarkers();
+		if (m_bLLWritingJoinData)
+			LL_RemoveSideMarkers(markers);
+
+		return markers;
+	}
+
+	protected void LL_RemoveSideMarkers(notnull array<SCR_MapMarkerBase> markers)
+	{
+		for (int i = markers.Count() - 1; i >= 0; i--)
+		{
+			SCR_MapMarkerBase marker = markers[i];
+			if (marker && marker.GetMarkerFactionFlags() != 0)
+				markers.RemoveOrdered(i);
 		}
 	}
 }

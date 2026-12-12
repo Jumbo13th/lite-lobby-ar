@@ -762,7 +762,8 @@ class LL_LobbyManager : SCR_BaseGameModeComponent
 
 		factionAffiliation.SetFaction_S(faction);
 
-		// The client pruned this faction's markers on the switch; re-send them.
+		// The join snapshot carries no side markers and a switch drops the old side's, so the
+		// new side's existing markers are sent here.
 		if (faction)
 		{
 			LL_LobbyPlayerComponent lobbyPlayer = LL_LobbyPlayerComponent.Cast(

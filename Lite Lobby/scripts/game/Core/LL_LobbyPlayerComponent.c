@@ -659,8 +659,8 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		stats.StartUnitsFetch(GetPlayerId());
 	}
 
-	// Vanilla drops other-faction markers at receipt and never re-sends them; the server
-	// re-sends the new faction's markers to a switching player.
+	// Side markers reach a player only through these owner sends: the join snapshot carries
+	// none, and a slot's side brings that side's existing markers (SyncFactionMarkers_S).
 
 	// The caller decides entitlement (LL_M_SCR_MapMarkerManagerComponent.OnAskAddStaticMarker).
 	void SendStaticMarker_S(SCR_MapMarkerBase marker)
@@ -695,7 +695,7 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		if (!markerMgr)
 			return;
 
-		// Same-faction markers received before slotting are still cached.
+		// A slot switch within the same side re-sends markers this client may still hold.
 		int markerID = markerData.GetMarkerID();
 		if (markerMgr.GetStaticMarkerByID(markerID) || markerMgr.GetDisabledMarkerByID(markerID))
 			return;
