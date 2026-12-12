@@ -13,7 +13,9 @@ side's markers are then delivered on request: the player's game asks once its co
 is ready and whenever its side changes, and the server answers with the markers of the
 side it holds for that player. The request replaces the server's send at slot assignment,
 which could be lost at connect time, missed sides given by the game itself, and could
-arrive before the player's game knew the new side (research R4, R8, R9).
+arrive before the player's game knew the new side (research R4, R8, R9). Map lines,
+which had the first two gaps, move to the same request model through the line store's
+existing paced sync (research R11).
 
 ## Technical Context
 
@@ -55,7 +57,7 @@ changelog pages
 | II. Ask, never assume | Fix on the server and "no slot, no side markers" decided by the operator 2026-12-12; delivery on request approved by the operator 2026-12-12 after review. The client faction-request path (research R4) is reported, not decided silently. | Pass |
 | III. KISS | One flag and two accessor overrides for the snapshot; one request, one answer, one client-side value; no server-side state. | Pass |
 | IV. YAGNI | No setting, no log line, no test command, no throttle (research R10); the frozen-icon and faction-request issues are reported, not built. | Pass |
-| V. Replication | New: `RpcAsk_SideMarkers(int)`, client → server, reliable. Visibility of the answer: the requesting player only (`RpcDo_OwnerAddMarker`, owner); the server validates that the asked side is the side it holds for that player, so a client never names a side it may see. The join snapshot keeps only public (no-faction) markers. `RplSave`/`RplLoad` still mirror. | Pass |
+| V. Replication | New: `RpcAsk_SideMarkers(int)` and `RpcAsk_SideLines(int)`, client → server, reliable. Visibility of the answers: the requesting player only (`RpcDo_OwnerAddMarker`, the existing owner line RPCs); the server validates that the asked side is the side it holds for that player, so a client never names a side it may see. Lines keep the store's pacing (10 per player, 100 per tick). The join snapshot keeps only public (no-faction) markers. `RplSave`/`RplLoad` still mirror. | Pass |
 | VI. Comments, hygiene | One or two WHY lines on the new overrides and handlers; comments that describe the old slot push are corrected or removed with it; no comment inside a method body is added. No other addon named. | Pass |
 | VII. Optional integrations | Not touched. | Pass |
 | Engine and asset constraints | No prefab, layout, config or audio change; no Workbench step beyond compiling. | Pass |
@@ -81,24 +83,30 @@ Post-design re-check (after Phase 1): unchanged, all pass. No complexity to just
 
 ### Delivery on request (`LL_LobbyPlayerComponent`)
 
-Client (the local controller's component; never on the server, never on a listen host):
+Client (the local controller's component; on a dedicated server `CheckAndOpenLobby`
+never reaches it):
 
-- `protected int m_iSideMarkersAsked = -1;` the side index last asked for (-1: none).
-- `protected bool m_bSideMarkerEventsSubscribed;`
-- `SubscribeSideMarkerEvents()`, called from `CheckAndOpenLobby` next to
+- `protected int m_iSideMarkersAsked = -1;` the side index last asked for markers (-1:
+  none, -2: unknown after a purge kept another side).
+- `protected int m_iSideLinesAsked = -1;` the side index last asked for lines.
+- `protected bool m_bSideEventsSubscribed;`
+- `SubscribeSideEvents()`, called from `CheckAndOpenLobby` next to
   `SubscribeStatsEvents()`: once, insert `OnFactionCountChanged_Local` into
-  `SCR_FactionManager.GetOnPlayerFactionCountChanged()` and `OnControllerFactionChanged_Local`
-  into the own controller's `SCR_PlayerFactionAffiliationComponent.GetOnFactionChanged()`,
-  then call `RefreshSideMarkers()`.
-- `RefreshSideMarkers()`: guard `Replication.IsServer()` and `IsLocalPlayer()`; index of
-  `SCR_FactionManager.SGetLocalPlayerFaction()` (-1 without one); equal to
-  `m_iSideMarkersAsked` → return; store it; not -1 → `Rpc(RpcAsk_SideMarkers, index)`.
-- `OnFactionCountChanged_Local(Faction faction, int newCount)` → `RefreshSideMarkers()`.
+  `SCR_FactionManager.GetOnPlayerFactionCountChanged()` and, except on a listen host,
+  `OnControllerFactionChanged_Local` into the own controller's
+  `SCR_PlayerFactionAffiliationComponent.GetOnFactionChanged()`; then `RefreshSide()`.
+- `RefreshSide()`: index of `SCR_FactionManager.SGetLocalPlayerFaction()` (-1 without
+  one).
+  - Lines: differs from `m_iSideLinesAsked` → store it and ask `RpcAsk_SideLines(index)`,
+    none included; on a listen host call the handler directly.
+  - Markers (not on a listen host, whose lists hold every marker): differs from
+    `m_iSideMarkersAsked` → store it; not -1 → `Rpc(RpcAsk_SideMarkers, index)`.
+- `OnFactionCountChanged_Local(Faction faction, int newCount)` → `RefreshSide()`.
 - `OnControllerFactionChanged_Local(FactionAffiliationComponent owner, Faction previousFaction,
   Faction newFaction)`: vanilla's purge runs on the same event; if `newFaction`'s index is
-  not `m_iSideMarkersAsked`, set `m_iSideMarkersAsked = -2` (unknown) and call
-  `RefreshSideMarkers()` one frame later (`CallLater`, 0).
-- `OnDelete`: remove both handlers and the queued refresh.
+  not `m_iSideMarkersAsked`, set `m_iSideMarkersAsked = -2` and call `RefreshSide()` one
+  frame later (`CallLater`, 0). Lines are untouched by the purge.
+- `OnDelete`: remove the faction manager handler and the queued refresh.
 
 Server:
 
@@ -109,16 +117,22 @@ Server:
 - `SyncFactionMarkers_S` becomes protected (its only caller is the request).
 - `RpcDo_OwnerAddMarker` keeps the id check: an answer can overlap with markers already
   held (a live send, an earlier answer, a slot switch within the same side).
+- `[RplRpc(RplChannel.Reliable, RplRcver.Server)] protected void RpcAsk_SideLines(int
+  factionIndex)`: the side the server holds for `GetPlayerId()`, -1 for none; differs from
+  `factionIndex` → return; else `LL_LobbyManager.GetMapLineStore().StartSync_S(playerId,
+  faction, true)` (research R11).
 
-### Slot push removed (`LL_LobbyManager.SetPlayerEngineFaction_S`)
+### Slot pushes removed (`LL_LobbyManager.SetPlayerEngineFaction_S`)
 
-The `SyncFactionMarkers_S` call and its comment are removed; the map line sync stays.
+The `SyncFactionMarkers_S` call and its comment, and the `StartSync_S` call, are removed.
+`LL_MapLineStore.Restore_S` keeps its own `StartSync_S` for players connected at restore.
 
 ### Not changed
 
 The live gate (`OnAskAddStaticMarker`, `SendStaticMarker_S`), removal broadcast, the
 client-side drop and trusted add in `OnAddSynchedMarker`, session save and restore, the
-replay recorder, the marker dialog and age display, map lines.
+replay recorder, the marker dialog and age display; the line store's checks, storage,
+pacing, live sends and `ForgetPlayer_S`.
 
 ## Operator steps
 
@@ -149,7 +163,7 @@ Lite Lobby/scripts/game/
 ├── Modded/LL_M_SCR_MapMarkerManagerComponent.c   # join snapshot filter
 └── Core/
     ├── LL_LobbyPlayerComponent.c                 # request, answer, client triggers
-    └── LL_LobbyManager.c                         # slot push removed
+    └── LL_LobbyManager.c                         # slot pushes removed
 
 docs/src/content/docs/
 ├── changelog.mdx           # 1.2.1 line

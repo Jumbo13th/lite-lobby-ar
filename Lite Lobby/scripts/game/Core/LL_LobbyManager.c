@@ -761,10 +761,6 @@ class LL_LobbyManager : SCR_BaseGameModeComponent
 			return;
 
 		factionAffiliation.SetFaction_S(faction);
-
-		LL_MapLineStore lineStore = GetMapLineStore();
-		if (lineStore)
-			lineStore.StartSync_S(playerId, faction);
 	}
 
 	void SetSlotDamageState_S(int slotRplId, int damageState)

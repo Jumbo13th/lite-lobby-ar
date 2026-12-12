@@ -10,7 +10,9 @@ What changed in each [Lite Lobby version on the Workshop](https://reforger.armap
 - The lobby camera in slot selection and briefing now stands outside the map, beyond its south-west corner, and no longer moves to a slot's unit.
 - Added `ll-verify`, a program for the game host that the server's player verification can use instead of the website: it signs every check for the website, so no secret travels to the website in addresses any more, and lets players verified in the last 30 days join while the website does not answer in time.
 - Fixed: after a reconnect a player saw the other side's map markers for a few seconds, and a player without a slot saw every side's markers. Players now see only their own side's markers, and a player without a slot sees no side's markers.
-- Fixed: a player who switched sides, or whom the Game Master moved to another side, could be left without the new side's map markers.
+- Fixed: a player who switched sides could be left without the new side's map markers.
+- Fixed: a player whom the Game Master moved to another side kept the old side's map lines and did not get the markers and lines the new side already had.
+- Fixed: after a session resume a player could be left without their side's map lines.
 
 ## 1.2.0 — 29 November 2026 {#v1-2-0}
 

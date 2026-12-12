@@ -103,6 +103,21 @@ after their game has loaded and knows the side (spec FR-002, research R8–R10).
 
 ---
 
+## Phase 8: User Story 4 - Map lines follow the player's side (P2, added 2026-12-12)
+
+**Goal**: a player holds exactly their side's lines however they got the side, none
+without one (spec FR-007, FR-008, research R11).
+
+**Independent Test**: quickstart sections 1, 2.3, 3.4, 3.5, 4 and 5.
+
+- [X] T018 [US4] In `Lite Lobby/scripts/game/Core/LL_LobbyPlayerComponent.c` add `[RplRpc(RplChannel.Reliable, RplRcver.Server)] protected void RpcAsk_SideLines(int factionIndex)`: return unless the index of `SCR_FactionManager.SGetPlayerFaction(GetPlayerId())` (-1 for none) equals `factionIndex`; then `LL_LobbyManager.GetInstance().GetMapLineStore().StartSync_S(GetPlayerId(), faction, true)`.
+- [X] T019 [US4] In the same file generalise the client side per plan "Delivery on request": rename `m_bSideMarkerEventsSubscribed` → `m_bSideEventsSubscribed`, `SubscribeSideMarkerEvents()` → `SubscribeSideEvents()` (the controller handler only off a listen host), `RefreshSideMarkers()` → `RefreshSide()`; add `m_iSideLinesAsked = -1`; `RefreshSide()` asks for lines on every change of the side index, none included, calling `RpcAsk_SideLines` directly on a listen host, and asks for markers as before only off a listen host. Depends on T018.
+- [X] T020 [P] [US4] In `Lite Lobby/scripts/game/Core/LL_LobbyManager.c` `SetPlayerEngineFaction_S`, remove the `StartSync_S` call and the now unused line store lookup.
+- [X] T021 [P] Changelog 1.2.1 (EN, RU): split the side-switch line into side switches (markers), Game Master side changes (markers and lines; the old side's lines stayed), and session resume (lines).
+- [X] T022 [US4] Review the full diff: `StartSync_S` callers are `RpcAsk_SideLines` and `Restore_S` only; on a dedicated server nothing subscribes; a listen host's own player gets lines and asks for no markers. Depends on T019, T020.
+
+---
+
 ## Dependencies & Execution Order
 
 - T001 needs the current build only and can run any time before T010.
@@ -110,7 +125,8 @@ after their game has loaded and knows the side (spec FR-002, research R8–R10).
 - T006 and T007 are independent of each other and of T002–T004.
 - T008 after T004, T006, T007; T009 any time.
 - T012 → T013; T014 and T017 in parallel; T015 after T013 and T014; T016 after T015.
-- T010 after T016 and T009; T011 last.
+- T018 → T019; T020 and T021 in parallel; T022 after T019 and T020.
+- T010 after T016, T022 and T009; T011 last.
 
 ## Parallel Example
 

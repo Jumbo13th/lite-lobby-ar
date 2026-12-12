@@ -101,7 +101,7 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		if (lobbyMgr)
 			lobbyMgr.GetOnStatsPublished().Remove(OnStatsPublishedChanged_Local);
 
-		GetGame().GetCallqueue().Remove(RefreshSideMarkers);
+		GetGame().GetCallqueue().Remove(RefreshSide);
 		SCR_FactionManager factionManager = SCR_FactionManager.Cast(GetGame().GetFactionManager());
 		if (factionManager)
 			factionManager.GetOnPlayerFactionCountChanged().Remove(OnFactionCountChanged_Local);
@@ -191,7 +191,7 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		EnsureHardFreezeHud();
 		RegisterChatCommands();
 		SubscribeStatsEvents();
-		SubscribeSideMarkerEvents();
+		SubscribeSideEvents();
 
 		// Gaining or losing a character flips who owns the microphone.
 		SCR_PlayerController scrPC = SCR_PlayerController.Cast(localPC);
@@ -726,15 +726,17 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		markerMgr.LL_AddTrustedMarker(markerData);
 	}
 
-	// Side index last asked for: -1 none, -2 unknown after a purge kept another side.
+	// Side index last asked for. Markers: -1 none, -2 unknown after a purge kept another
+	// side. Lines: -1 none.
 	protected int m_iSideMarkersAsked = -1;
-	protected bool m_bSideMarkerEventsSubscribed;
+	protected int m_iSideLinesAsked = -1;
+	protected bool m_bSideEventsSubscribed;
 
 	// The faction manager's player list is the side vanilla's receipt filter reads; the
 	// controller's own side drives vanilla's purge. The two replicate in no fixed order.
-	protected void SubscribeSideMarkerEvents()
+	protected void SubscribeSideEvents()
 	{
-		if (m_bSideMarkerEventsSubscribed || Replication.IsServer())
+		if (m_bSideEventsSubscribed)
 			return;
 
 		SCR_FactionManager factionManager = SCR_FactionManager.Cast(GetGame().GetFactionManager());
@@ -744,13 +746,17 @@ class LL_LobbyPlayerComponent : ScriptComponent
 			return;
 
 		factionManager.GetOnPlayerFactionCountChanged().Insert(OnFactionCountChanged_Local);
-		affiliation.GetOnFactionChanged().Insert(OnControllerFactionChanged_Local);
-		m_bSideMarkerEventsSubscribed = true;
+		if (!Replication.IsServer())
+			affiliation.GetOnFactionChanged().Insert(OnControllerFactionChanged_Local);
 
-		RefreshSideMarkers();
+		m_bSideEventsSubscribed = true;
+		RefreshSide();
 	}
 
-	protected void RefreshSideMarkers()
+	// Lines are asked for on every change, none included, since that answer clears them. A
+	// Server-receiver RPC never runs on the server that sends it, so a listen host calls the
+	// handler itself; its own marker lists already hold every marker.
+	protected void RefreshSide()
 	{
 		int factionIndex = -1;
 		FactionManager factionManager = GetGame().GetFactionManager();
@@ -758,7 +764,17 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		if (factionManager && faction)
 			factionIndex = factionManager.GetFactionIndex(faction);
 
-		if (factionIndex == m_iSideMarkersAsked)
+		bool isHost = Replication.IsServer();
+		if (factionIndex != m_iSideLinesAsked)
+		{
+			m_iSideLinesAsked = factionIndex;
+			if (isHost)
+				RpcAsk_SideLines(factionIndex);
+			else
+				Rpc(RpcAsk_SideLines, factionIndex);
+		}
+
+		if (isHost || factionIndex == m_iSideMarkersAsked)
 			return;
 
 		m_iSideMarkersAsked = factionIndex;
@@ -766,9 +782,12 @@ class LL_LobbyPlayerComponent : ScriptComponent
 			Rpc(RpcAsk_SideMarkers, factionIndex);
 	}
 
+	// On a listen host the old side's count event fires before the player's own entry
+	// changes (SCR_FactionManager.UpdatePlayerFaction_S); a frame later the list is settled.
 	protected void OnFactionCountChanged_Local(Faction faction, int newCount)
 	{
-		RefreshSideMarkers();
+		GetGame().GetCallqueue().Remove(RefreshSide);
+		GetGame().GetCallqueue().CallLater(RefreshSide, 0);
 	}
 
 	// Vanilla's purge on this event keeps only the new side's markers; a frame later, once
@@ -784,7 +803,8 @@ class LL_LobbyPlayerComponent : ScriptComponent
 			return;
 
 		m_iSideMarkersAsked = -2;
-		GetGame().GetCallqueue().CallLater(RefreshSideMarkers, 0);
+		GetGame().GetCallqueue().Remove(RefreshSide);
+		GetGame().GetCallqueue().CallLater(RefreshSide, 0);
 	}
 
 	// Map lines: LL_MapLineStore decides who receives what; every send goes to this player alone.
@@ -829,6 +849,27 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		LL_LobbyManager mgr = LL_LobbyManager.GetInstance();
 		if (mgr && mgr.GetMapLineStore())
 			mgr.GetMapLineStore().Remove_S(GetPlayerId(), lineId);
+	}
+
+	// Answered only for the side the server holds; -1 (none) clears the player's lines. The
+	// sync is forced because one the player never received may be recorded as done.
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_SideLines(int factionIndex)
+	{
+		LL_LobbyManager mgr = LL_LobbyManager.GetInstance();
+		FactionManager factionManager = GetGame().GetFactionManager();
+		if (!mgr || !mgr.GetMapLineStore() || !factionManager)
+			return;
+
+		Faction faction = SCR_FactionManager.SGetPlayerFaction(GetPlayerId());
+		int heldIndex = -1;
+		if (faction)
+			heldIndex = factionManager.GetFactionIndex(faction);
+
+		if (heldIndex != factionIndex)
+			return;
+
+		mgr.GetMapLineStore().StartSync_S(GetPlayerId(), faction, true);
 	}
 
 	//! The client gets its own copy even on a listen host: the cache writes client-only fields.

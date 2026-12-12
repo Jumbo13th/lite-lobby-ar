@@ -111,7 +111,8 @@ operator, not handled here.
   for a matching local faction.
 - Mission-maker markers (`LL_ManualMarker.IsVisibleFor`): hidden without a faction unless
   shown to every faction.
-- Map lines (`LL_MapLineStore`): sent from the server to the author's side only.
+- Map lines (`LL_MapLineStore`): sent from the server to the author's side only. Their
+  delivery after a side change has the gaps of R4 and R8 and is now in scope (R11).
 
 ## R6. Frozen icons after a side change
 
@@ -200,3 +201,40 @@ changes for it.
   covers every way of getting a side, but not the connect-time loss (R8) nor the receipt
   race (R9).
 - Keep the slot push and add the server event: same gaps, two sends per slot change.
+
+## R11. Map lines
+
+**Decision**: Delivered on request like markers, through the line store's existing paced
+sync.
+
+**Rationale**:
+
+- `LL_MapLineStore.StartSync_S` (reset, then the side's lines, at most 10 per player and
+  100 per 250 ms tick) is started only from `SetPlayerEngineFaction_S` and from
+  `Restore_S`. A side set by the official scripts (R4) starts nothing: a player moved by
+  a Game Master keeps the old side's lines in their cache and never gets the new side's;
+  after a session resume, the save system can set the side first, so the lobby's call
+  returns early.
+- The resume claim starts the sync inside `OnPlayerConnected`; the first tick sends
+  within 250 ms, possibly before the player's game has the controller (R8). The store then
+  records the side as synced and never sends again.
+- The client keeps every line it receives (`LL_MapLineCache`) with no side check, so the
+  receipt race of R9 does not apply to lines.
+
+**Design**:
+
+- The player's game asks `RpcAsk_SideLines(factionIndex)` with the side from its player
+  list whenever that side changes, to none included (the answer clears the cache), and
+  once when its controller is ready.
+- The server answers only when `factionIndex` is the side it holds for the player (-1 for
+  none), with `StartSync_S(playerId, faction, true)`: forced, because a sync the player
+  never received may be recorded as done.
+- The `StartSync_S` call in `SetPlayerEngineFaction_S` is removed: with it a slot take
+  would sync twice, and at a session resume every player would get their side's lines
+  twice in the same seconds.
+- Listen host: a Server-receiver RPC never runs on the server that sends it (see
+  `LL_M_SCR_MapMarkerSyncComponent.ClearOwnedMarkers`), so the host's own game calls the
+  handler directly; the store's sends to the host already apply locally.
+
+**Alternatives considered**: keeping the slot push and adding the request: two syncs per
+slot change, and two per player in the same seconds at a session resume.

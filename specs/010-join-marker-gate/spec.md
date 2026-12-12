@@ -60,6 +60,12 @@ Revised by the operator on 2026-12-12: the player's game asks for its side's mar
 once it has loaded and every time its side changes, and the server answers with the
 side it holds for that player.
 
+Map lines have the first two gaps as well. They are sent only when the lobby sets a
+player's side, so a side given by a Game Master or restored by the save system brings no
+lines, and a player moved by a Game Master keeps the old side's lines. On a session
+resume the lines go out while the player's game is still connecting. Added by the
+operator on 2026-12-12: map lines are delivered the same way as markers.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A reconnecting player never sees the enemy's markers (Priority: P1)
@@ -145,6 +151,30 @@ everyday marker actions before and after the change and compare.
 
 ---
 
+### User Story 4 - Map lines follow the player's side (Priority: P2)
+
+A player holds exactly their side's map lines, however they got the side, and none
+after losing it.
+
+**Why this priority**: lines are the same intel as markers; a player moved by a Game
+Master keeps the old side's lines today.
+
+**Independent Test**: in the demo world on a dedicated server, both sides draw lines in
+briefing; reconnects, a session resume and a Game Master side change are checked as for
+markers.
+
+**Acceptance Scenarios**:
+
+1. **Given** both sides have drawn lines, **When** a player of side A reconnects, **Then**
+   they see all of side A's lines and none of side B's.
+2. **Given** a session was resumed with lines of both sides, **When** a player claims
+   their reserved slot, **Then** they see their side's lines and none of the other's.
+3. **Given** a player of side A, **When** a Game Master places a character of side B for
+   them, **Then** they see all of side B's lines and none of side A's.
+4. **Given** a player with a slot, **When** they leave it, **Then** they see no lines.
+
+---
+
 ### Edge Cases
 
 - A marker placed by a player of side A in the half second between a side A player's
@@ -184,12 +214,16 @@ everyday marker actions before and after the change and compare.
   side.
 - **FR-005**: Placing, editing and deleting markers, switching sides, the per-player
   marker limit and the server's marker log MUST behave as today.
-- **FR-006**: The change MUST add no new replicated value and no new setting. It adds one
-  request from a player to the server, naming the side whose markers the player wants;
-  the server answers it only when that is the side it holds for the player, and the
-  request replaces the server's own send at slot assignment. The amount of marker data
-  sent to a joining or reconnecting player MUST NOT grow.
-- **FR-007**: On a listen host, the host's own markers MUST be unaffected.
+- **FR-006**: The change MUST add no new replicated value and no new setting. It adds two
+  requests from a player to the server, naming the side whose markers, and whose lines,
+  the player wants; the server answers each only when that is the side it holds for the
+  player, and the requests replace the server's own sends at slot assignment. The amount
+  of marker and line data sent to a joining or reconnecting player MUST NOT grow.
+- **FR-007**: On a listen host, the host's own markers MUST be unaffected, and the host
+  player MUST still get their side's lines.
+- **FR-008**: Whenever a player has a side, however they got it, they MUST end up holding
+  exactly that side's map lines; a player who loses their side MUST hold none. This MUST
+  hold when the side was given while their game was still loading.
 
 ## Success Criteria *(mandatory)*
 
@@ -208,6 +242,8 @@ everyday marker actions before and after the change and compare.
   change, except scenario 5, which holds after it.
 - **SC-005**: After 4 side switches in a row in briefing, the player holds 100 % of the
   last side's markers and none of the others.
+- **SC-006**: Every scenario of User Story 4 holds: 100 % of the side's lines, 0 of
+  another side's, within 5 seconds of the end of loading or of the side change.
 
 ## Assumptions
 
@@ -221,7 +257,7 @@ everyday marker actions before and after the change and compare.
 - The demo world has slots on two sides, or the plan names what to place there so that
   it does.
 - Out of scope: squad leader markers, squad start markers, trackers, mission-maker
-  markers, map lines, and the frozen icons the game leaves on an open map when a player
-  switches sides.
+  markers, and the frozen icons the game leaves on an open map when a player switches
+  sides.
 - Ships in Workshop version 1.2.1, which is not published yet; the changelog line goes
   under that version in English and Russian.
