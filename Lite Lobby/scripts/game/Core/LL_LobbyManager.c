@@ -761,19 +761,6 @@ class LL_LobbyManager : SCR_BaseGameModeComponent
 			return;
 
 		factionAffiliation.SetFaction_S(faction);
-
-		// The client pruned this faction's markers on the switch; re-send them.
-		if (faction)
-		{
-			LL_LobbyPlayerComponent lobbyPlayer = LL_LobbyPlayerComponent.Cast(
-				pc.FindComponent(LL_LobbyPlayerComponent));
-			if (lobbyPlayer)
-				lobbyPlayer.SyncFactionMarkers_S(faction);
-		}
-
-		LL_MapLineStore lineStore = GetMapLineStore();
-		if (lineStore)
-			lineStore.StartSync_S(playerId, faction);
 	}
 
 	void SetSlotDamageState_S(int slotRplId, int damageState)
