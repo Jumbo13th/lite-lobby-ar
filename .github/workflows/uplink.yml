@@ -65,12 +65,16 @@ jobs:
       - name: Build
         env:
           TAG: ${{ github.event.release.tag_name }}
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o ll-uplink-linux-amd64 ./cmd/ll-uplink
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o ll-uplink-linux-amd64 ./cmd/ll-uplink
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.version=$TAG" -o ll-verify-linux-amd64 ./cmd/ll-verify
       - name: Checksum
-        run: sha256sum ll-uplink-linux-amd64 > ll-uplink-linux-amd64.sha256
+        run: |
+          sha256sum ll-uplink-linux-amd64 > ll-uplink-linux-amd64.sha256
+          sha256sum ll-verify-linux-amd64 > ll-verify-linux-amd64.sha256
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" ll-uplink-linux-amd64 ll-uplink-linux-amd64.sha256 --clobber
+        run: gh release upload "$TAG" ll-uplink-linux-amd64 ll-uplink-linux-amd64.sha256 ll-verify-linux-amd64 ll-verify-linux-amd64.sha256 --clobber
