@@ -762,16 +762,6 @@ class LL_LobbyManager : SCR_BaseGameModeComponent
 
 		factionAffiliation.SetFaction_S(faction);
 
-		// The join snapshot carries no side markers and a switch drops the old side's, so the
-		// new side's existing markers are sent here.
-		if (faction)
-		{
-			LL_LobbyPlayerComponent lobbyPlayer = LL_LobbyPlayerComponent.Cast(
-				pc.FindComponent(LL_LobbyPlayerComponent));
-			if (lobbyPlayer)
-				lobbyPlayer.SyncFactionMarkers_S(faction);
-		}
-
 		LL_MapLineStore lineStore = GetMapLineStore();
 		if (lineStore)
 			lineStore.StartSync_S(playerId, faction);

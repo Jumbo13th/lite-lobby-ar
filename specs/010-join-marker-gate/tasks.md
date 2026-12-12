@@ -85,12 +85,32 @@ comments describe the new delivery correctly.
 
 ---
 
+## Phase 7: Delivery on request (revision after review, 2026-12-12)
+
+**Goal**: a player's own side's markers arrive whenever and however they get a side,
+after their game has loaded and knows the side (spec FR-002, research R8–R10).
+
+**Independent Test**: quickstart sections 1, 3 (with steps 4 and 5) and 4.
+
+- [X] T012 [US1] In `Lite Lobby/scripts/game/Core/LL_LobbyPlayerComponent.c` add `[RplRpc(RplChannel.Reliable, RplRcver.Server)] protected void RpcAsk_SideMarkers(int factionIndex)`: return unless `SCR_FactionManager.SGetPlayerFaction(GetPlayerId())` exists and its index equals `factionIndex`; then `SyncFactionMarkers_S(faction)`. Make `SyncFactionMarkers_S` protected (plan "Delivery on request", server).
+- [X] T013 [US1] In the same file add the client side per plan "Delivery on request": `m_iSideMarkersAsked = -1`, `m_bSideMarkerEventsSubscribed`, `SubscribeSideMarkerEvents()` (called in `CheckAndOpenLobby` next to `SubscribeStatsEvents()`), `RefreshSideMarkers()`, `OnFactionCountChanged_Local(Faction faction, int newCount)`, `OnControllerFactionChanged_Local(FactionAffiliationComponent owner, Faction previousFaction, Faction newFaction)`; remove the handlers and the queued refresh in `OnDelete`. Depends on T012.
+- [X] T014 [P] [US1] In `Lite Lobby/scripts/game/Core/LL_LobbyManager.c` `SetPlayerEngineFaction_S`, remove the `SyncFactionMarkers_S` call and its comment; keep the map line sync.
+- [X] T015 [US3] Comments per constitution VI: the header of `Lite Lobby/scripts/game/Modded/LL_M_SCR_MapMarkerManagerComponent.c` points at the request instead of `SyncFactionMarkers_S`; in `LL_LobbyPlayerComponent.c` the section comment above the marker sends describes the request, and the comment inside `RpcDo_OwnerAddMarker` moves to the method and names the overlaps it guards. Depends on T013, T014.
+- [X] T017 [P] Add a second 1.2.1 changelog line in `docs/src/content/docs/changelog.mdx` and `docs/src/content/docs/ru/changelog.mdx`: a player who switched sides, or whom the Game Master moved to another side, could be left without the new side's markers.
+- [X] T016 [US3] Review the full diff: `SyncFactionMarkers_S` has no caller but `RpcAsk_SideMarkers`; nothing in the request path runs on a dedicated server's own components or on a listen host's own game; plan "Not changed" holds (FR-005, FR-007). Depends on T015.
+
+**Checkpoint**: compiles in Workbench; T010 then runs the revised quickstart.
+
+---
+
 ## Dependencies & Execution Order
 
 - T001 needs the current build only and can run any time before T010.
 - T002 → T003 → T004 (same file); T005 after T003.
 - T006 and T007 are independent of each other and of T002–T004.
-- T008 after T004, T006, T007; T009 any time; T010 after T008 and T009; T011 last.
+- T008 after T004, T006, T007; T009 any time.
+- T012 → T013; T014 and T017 in parallel; T015 after T013 and T014; T016 after T015.
+- T010 after T016 and T009; T011 last.
 
 ## Parallel Example
 

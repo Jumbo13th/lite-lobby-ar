@@ -36,6 +36,11 @@
 2. A switches from the US slot to a USSR slot. Expected: all USSR markers, no US markers
    (close and reopen the map if it was open during the switch).
 3. Ages shown after reconnects match the ages before them.
+4. A switches sides four times in a row as fast as the lobby allows (US, USSR, US, USSR),
+   then closes and reopens the briefing map. Expected: all USSR markers, no US markers
+   (SC-005).
+5. In GAME, A (admin) opens the Game Master editor and places a USSR character for C,
+   who holds a US slot. Expected: C sees all USSR markers and no US markers.
 
 ## 4. Session resume (User Story 1, scenario 3)
 

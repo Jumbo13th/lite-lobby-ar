@@ -101,6 +101,11 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		if (lobbyMgr)
 			lobbyMgr.GetOnStatsPublished().Remove(OnStatsPublishedChanged_Local);
 
+		GetGame().GetCallqueue().Remove(RefreshSideMarkers);
+		SCR_FactionManager factionManager = SCR_FactionManager.Cast(GetGame().GetFactionManager());
+		if (factionManager)
+			factionManager.GetOnPlayerFactionCountChanged().Remove(OnFactionCountChanged_Local);
+
 		if (m_wFreezeTimerHud)
 		{
 			m_wFreezeTimerHud.RemoveFromHierarchy();
@@ -186,6 +191,7 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		EnsureHardFreezeHud();
 		RegisterChatCommands();
 		SubscribeStatsEvents();
+		SubscribeSideMarkerEvents();
 
 		// Gaining or losing a character flips who owns the microphone.
 		SCR_PlayerController scrPC = SCR_PlayerController.Cast(localPC);
@@ -659,8 +665,10 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		stats.StartUnitsFetch(GetPlayerId());
 	}
 
-	// Side markers reach a player only through these owner sends: the join snapshot carries
-	// none, and a slot's side brings that side's existing markers (SyncFactionMarkers_S).
+	// Side markers reach a player only through owner sends; the join snapshot carries none.
+	// The player's game pulls its side's existing markers once it has loaded and on every
+	// side change: a push at connect can be lost, and a marker that lands before the game
+	// knows its new side is discarded by vanilla's receipt filter.
 
 	// The caller decides entitlement (LL_M_SCR_MapMarkerManagerComponent.OnAskAddStaticMarker).
 	void SendStaticMarker_S(SCR_MapMarkerBase marker)
@@ -671,7 +679,19 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		Rpc(RpcDo_OwnerAddMarker, marker);
 	}
 
-	void SyncFactionMarkers_S(notnull Faction faction)
+	// Answered only for the side the server holds, so a client never names a side it may see.
+	[RplRpc(RplChannel.Reliable, RplRcver.Server)]
+	protected void RpcAsk_SideMarkers(int factionIndex)
+	{
+		FactionManager factionManager = GetGame().GetFactionManager();
+		Faction faction = SCR_FactionManager.SGetPlayerFaction(GetPlayerId());
+		if (!factionManager || !faction || factionManager.GetFactionIndex(faction) != factionIndex)
+			return;
+
+		SyncFactionMarkers_S(faction);
+	}
+
+	protected void SyncFactionMarkers_S(notnull Faction faction)
 	{
 		SCR_MapMarkerManagerComponent markerMgr = SCR_MapMarkerManagerComponent.GetInstance();
 		FactionManager factionManager = GetGame().GetFactionManager();
@@ -688,6 +708,8 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		}
 	}
 
+	// An answer can overlap markers this client already holds: a live send, an earlier
+	// answer, or a slot switch within the same side.
 	[RplRpc(RplChannel.Reliable, RplRcver.Owner)]
 	protected void RpcDo_OwnerAddMarker(SCR_MapMarkerBase markerData)
 	{
@@ -695,7 +717,6 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		if (!markerMgr)
 			return;
 
-		// A slot switch within the same side re-sends markers this client may still hold.
 		int markerID = markerData.GetMarkerID();
 		if (markerMgr.GetStaticMarkerByID(markerID) || markerMgr.GetDisabledMarkerByID(markerID))
 			return;
@@ -703,6 +724,67 @@ class LL_LobbyPlayerComponent : ScriptComponent
 		// Trusted add: the server already decided entitlement, and the client's own
 		// affiliation may not have replicated yet.
 		markerMgr.LL_AddTrustedMarker(markerData);
+	}
+
+	// Side index last asked for: -1 none, -2 unknown after a purge kept another side.
+	protected int m_iSideMarkersAsked = -1;
+	protected bool m_bSideMarkerEventsSubscribed;
+
+	// The faction manager's player list is the side vanilla's receipt filter reads; the
+	// controller's own side drives vanilla's purge. The two replicate in no fixed order.
+	protected void SubscribeSideMarkerEvents()
+	{
+		if (m_bSideMarkerEventsSubscribed || Replication.IsServer())
+			return;
+
+		SCR_FactionManager factionManager = SCR_FactionManager.Cast(GetGame().GetFactionManager());
+		SCR_PlayerFactionAffiliationComponent affiliation = SCR_PlayerFactionAffiliationComponent.Cast(
+			GetOwner().FindComponent(SCR_PlayerFactionAffiliationComponent));
+		if (!factionManager || !affiliation)
+			return;
+
+		factionManager.GetOnPlayerFactionCountChanged().Insert(OnFactionCountChanged_Local);
+		affiliation.GetOnFactionChanged().Insert(OnControllerFactionChanged_Local);
+		m_bSideMarkerEventsSubscribed = true;
+
+		RefreshSideMarkers();
+	}
+
+	protected void RefreshSideMarkers()
+	{
+		int factionIndex = -1;
+		FactionManager factionManager = GetGame().GetFactionManager();
+		Faction faction = SCR_FactionManager.SGetLocalPlayerFaction();
+		if (factionManager && faction)
+			factionIndex = factionManager.GetFactionIndex(faction);
+
+		if (factionIndex == m_iSideMarkersAsked)
+			return;
+
+		m_iSideMarkersAsked = factionIndex;
+		if (factionIndex != -1)
+			Rpc(RpcAsk_SideMarkers, factionIndex);
+	}
+
+	protected void OnFactionCountChanged_Local(Faction faction, int newCount)
+	{
+		RefreshSideMarkers();
+	}
+
+	// Vanilla's purge on this event keeps only the new side's markers; a frame later, once
+	// it has run, the side in the player list is asked for again.
+	protected void OnControllerFactionChanged_Local(FactionAffiliationComponent owner, Faction previousFaction, Faction newFaction)
+	{
+		int factionIndex = -1;
+		FactionManager factionManager = GetGame().GetFactionManager();
+		if (factionManager && newFaction)
+			factionIndex = factionManager.GetFactionIndex(newFaction);
+
+		if (factionIndex == m_iSideMarkersAsked)
+			return;
+
+		m_iSideMarkersAsked = -2;
+		GetGame().GetCallqueue().CallLater(RefreshSideMarkers, 0);
 	}
 
 	// Map lines: LL_MapLineStore decides who receives what; every send goes to this player alone.

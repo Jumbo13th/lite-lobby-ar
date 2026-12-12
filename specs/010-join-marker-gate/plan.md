@@ -1,6 +1,6 @@
 # Implementation Plan: Side Markers on Join
 
-**Branch**: `010-join-marker-gate` | **Date**: 2026-12-12 | **Spec**: [spec.md](spec.md)
+**Branch**: `010-join-marker-gate` | **Date**: 2026-12-12, revised 2026-12-12 after review | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/010-join-marker-gate/spec.md`
 
@@ -8,36 +8,42 @@
 
 The marker manager's join snapshot carries every placed marker of every side to each
 joining player, and the client keeps them until its side changes. The snapshot cannot be
-tailored per player, so it will carry only markers that belong to no side. A player's own
-side's markers already reach them separately whenever a slot gives them a side. One
-modded class changes; three comments that described the old delivery are corrected.
+tailored per player, so it carries only markers that belong to no side. A player's own
+side's markers are then delivered on request: the player's game asks once its controller
+is ready and whenever its side changes, and the server answers with the markers of the
+side it holds for that player. The request replaces the server's send at slot assignment,
+which could be lost at connect time, missed sides given by the game itself, and could
+arrive before the player's game knew the new side (research R4, R8, R9).
 
 ## Technical Context
 
 **Language/Version**: Enforce Script, Arma Reforger 1.9.0.42
 
 **Primary Dependencies**: official game scripts: `SCR_MapMarkerManagerComponent`
-(`RplSave`, `GetStaticMarkers`, `GetDisabledMarkers`), `SCR_MapMarkerBase`
+(`RplSave`, `GetStaticMarkers`, `GetDisabledMarkers`), `SCR_MapMarkerBase`,
+`SCR_FactionManager` (`SGetLocalPlayerFaction`, `SGetPlayerFaction`,
+`GetOnPlayerFactionCountChanged`), `SCR_FactionAffiliationComponent.GetOnFactionChanged`
 
 **Storage**: N/A
 
 **Testing**: manual, per the constitution: the demo world on a dedicated server with two
 or three clients ([quickstart.md](quickstart.md))
 
-**Target Platform**: dedicated server (the snapshot is written by the authority); no
-client code changes
+**Target Platform**: dedicated server (the snapshot and the answer) and game clients (the
+request)
 
 **Project Type**: game addon (Arma Reforger mod)
 
 **Performance Goals**: marker data sent to a joining or reconnecting player does not grow
-(it shrinks: own-side markers are no longer sent twice)
+(it shrinks: own-side markers are no longer sent twice); one answer per side change
 
-**Constraints**: no new replicated value, message or setting (FR-006); vanilla's
+**Constraints**: no new replicated value or setting; one new request (FR-006); vanilla's
 snapshot format and write code stay the ones that run (research R3)
 
-**Scale/Scope**: 127 players, up to 100 markers per player; one script,
-`scripts/game/Modded/LL_M_SCR_MapMarkerManagerComponent.c`, plus comment corrections in
-`LL_LobbyPlayerComponent.c` and `LL_LobbyManager.c`, plus the changelog pages
+**Scale/Scope**: 127 players, up to 100 markers per player;
+`scripts/game/Modded/LL_M_SCR_MapMarkerManagerComponent.c`,
+`scripts/game/Core/LL_LobbyPlayerComponent.c`, `scripts/game/Core/LL_LobbyManager.c`, the
+changelog pages
 
 ## Constitution Check
 
@@ -45,18 +51,18 @@ snapshot format and write code stay the ones that run (research R3)
 
 | Principle | Check | Result |
 |---|---|---|
-| I. Engine fidelity | Vanilla `RplSave` keeps running; only the lists it reads are filtered. Overriding an inherited `RplSave` with a super call follows `SCR_ExtendedTask.RplSave`. | Pass |
-| II. Ask, never assume | Fix on the server and "no slot, no side markers" decided by the operator 2026-12-12. The client faction-request path (research R4) is reported, not decided silently. | Pass |
-| III. KISS | One flag and two accessor overrides; no new delivery path, the existing slot-assignment send covers every case. | Pass |
-| IV. YAGNI | No setting, no log line, no test command; the frozen-icon and faction-request issues are reported, not built. | Pass |
-| V. Replication | No new value or message. Visibility: side markers are faction-scoped and now leave the server only through the per-player sends (`RpcDo_OwnerAddMarker`, owner-only); the join snapshot keeps only public (no-faction) markers. `RplSave`/`RplLoad` still mirror: vanilla writes the count from the list it writes. | Pass |
-| VI. Comments, hygiene | One or two WHY lines on the new overrides; the three comments that say markers are "re-sent" or "received before slotting" are corrected, since the slot-assignment send is now the only delivery of existing side markers. No other addon named. | Pass |
+| I. Engine fidelity | Vanilla `RplSave` keeps running; only the lists it reads are filtered. Overriding an inherited `RplSave` with a super call follows `SCR_ExtendedTask.RplSave`. The request follows Lite Lobby's roster pull (`AskSyncRoster`); the side events are the official ones vanilla's marker manager uses (`GetOnFactionChanged`) and the faction manager raises (`GetOnPlayerFactionCountChanged`). | Pass |
+| II. Ask, never assume | Fix on the server and "no slot, no side markers" decided by the operator 2026-12-12; delivery on request approved by the operator 2026-12-12 after review. The client faction-request path (research R4) is reported, not decided silently. | Pass |
+| III. KISS | One flag and two accessor overrides for the snapshot; one request, one answer, one client-side value; no server-side state. | Pass |
+| IV. YAGNI | No setting, no log line, no test command, no throttle (research R10); the frozen-icon and faction-request issues are reported, not built. | Pass |
+| V. Replication | New: `RpcAsk_SideMarkers(int)`, client → server, reliable. Visibility of the answer: the requesting player only (`RpcDo_OwnerAddMarker`, owner); the server validates that the asked side is the side it holds for that player, so a client never names a side it may see. The join snapshot keeps only public (no-faction) markers. `RplSave`/`RplLoad` still mirror. | Pass |
+| VI. Comments, hygiene | One or two WHY lines on the new overrides and handlers; comments that describe the old slot push are corrected or removed with it; no comment inside a method body is added. No other addon named. | Pass |
 | VII. Optional integrations | Not touched. | Pass |
 | Engine and asset constraints | No prefab, layout, config or audio change; no Workbench step beyond compiling. | Pass |
 | User interface | No screen changes. | Pass |
 | Localization | No user-visible string. | Pass |
-| Documentation | Changelog line in `docs/src/content/docs/changelog.mdx` and `docs/src/content/docs/ru/changelog.mdx` under 1.2.1 (unpublished). | Pass |
-| Testability | Demo world has two sides (research R7); quickstart names the steps. Markers with no faction cannot be created in the demo world; that check falls back to a mission that has them, or to reading the filter. | Pass |
+| Documentation | Changelog line in `docs/src/content/docs/changelog.mdx` and `docs/src/content/docs/ru/changelog.mdx` under 1.2.1 (Workshop version unpublished; the GitHub release v1.2.1 notes gain the line when this merges, with the operator's OK). | Pass |
+| Testability | Demo world has two sides (research R7); quickstart names the steps, side switches and the Game Master case included. Markers with no faction cannot be created in the demo world; that check falls back to a mission that has them, or to reading the filter. | Pass |
 
 Post-design re-check (after Phase 1): unchanged, all pass. No complexity to justify.
 
@@ -71,23 +77,48 @@ Post-design re-check (after Phase 1): unchanged, all pass. No complexity to just
   `override array<SCR_MapMarkerBase> GetDisabledMarkers()`: take super's copy; while the
   flag is set, remove every marker whose `GetMarkerFactionFlags() != 0`; return it.
 - One shared helper removes side markers from an array, used by both accessors.
-- The class header comment adds the join snapshot to what the class gates.
+- The class header comment says side markers reach a player through the request.
 
-### Corrected comments
+### Delivery on request (`LL_LobbyPlayerComponent`)
 
-- `LL_LobbyPlayerComponent`, above `SendStaticMarker_S` / `SyncFactionMarkers_S`: the
-  send on slot assignment is how a player gets their side's existing markers at all (the
-  join data carries none), as well as after a side switch.
-- `LL_LobbyPlayerComponent.RpcDo_OwnerAddMarker`: the duplicate check now guards a slot
-  switch within the same side, where the client may still hold the markers.
-- `LL_LobbyManager.SetPlayerEngineFaction_S`: the send is the delivery of the side's
-  markers, not only a re-send after pruning.
+Client (the local controller's component; never on the server, never on a listen host):
+
+- `protected int m_iSideMarkersAsked = -1;` the side index last asked for (-1: none).
+- `protected bool m_bSideMarkerEventsSubscribed;`
+- `SubscribeSideMarkerEvents()`, called from `CheckAndOpenLobby` next to
+  `SubscribeStatsEvents()`: once, insert `OnFactionCountChanged_Local` into
+  `SCR_FactionManager.GetOnPlayerFactionCountChanged()` and `OnControllerFactionChanged_Local`
+  into the own controller's `SCR_PlayerFactionAffiliationComponent.GetOnFactionChanged()`,
+  then call `RefreshSideMarkers()`.
+- `RefreshSideMarkers()`: guard `Replication.IsServer()` and `IsLocalPlayer()`; index of
+  `SCR_FactionManager.SGetLocalPlayerFaction()` (-1 without one); equal to
+  `m_iSideMarkersAsked` → return; store it; not -1 → `Rpc(RpcAsk_SideMarkers, index)`.
+- `OnFactionCountChanged_Local(Faction faction, int newCount)` → `RefreshSideMarkers()`.
+- `OnControllerFactionChanged_Local(FactionAffiliationComponent owner, Faction previousFaction,
+  Faction newFaction)`: vanilla's purge runs on the same event; if `newFaction`'s index is
+  not `m_iSideMarkersAsked`, set `m_iSideMarkersAsked = -2` (unknown) and call
+  `RefreshSideMarkers()` one frame later (`CallLater`, 0).
+- `OnDelete`: remove both handlers and the queued refresh.
+
+Server:
+
+- `[RplRpc(RplChannel.Reliable, RplRcver.Server)] protected void RpcAsk_SideMarkers(int
+  factionIndex)`: the side the server holds for `GetPlayerId()`
+  (`SCR_FactionManager.SGetPlayerFaction`); none, or its index differs from
+  `factionIndex` → return; else `SyncFactionMarkers_S(faction)`.
+- `SyncFactionMarkers_S` becomes protected (its only caller is the request).
+- `RpcDo_OwnerAddMarker` keeps the id check: an answer can overlap with markers already
+  held (a live send, an earlier answer, a slot switch within the same side).
+
+### Slot push removed (`LL_LobbyManager.SetPlayerEngineFaction_S`)
+
+The `SyncFactionMarkers_S` call and its comment are removed; the map line sync stays.
 
 ### Not changed
 
-The live gate (`OnAskAddStaticMarker`), removal broadcast, the client-side drop in
-`OnAddSynchedMarker`, `SyncFactionMarkers_S`, session save and restore, the replay
-recorder, the marker dialog and age display.
+The live gate (`OnAskAddStaticMarker`, `SendStaticMarker_S`), removal broadcast, the
+client-side drop and trusted add in `OnAddSynchedMarker`, session save and restore, the
+replay recorder, the marker dialog and age display, map lines.
 
 ## Operator steps
 
@@ -109,7 +140,7 @@ specs/010-join-marker-gate/
 └── tasks.md             # /speckit-tasks
 ```
 
-`contracts/` is not created: the feature exposes no interface.
+`contracts/` is not created: the feature exposes no interface outside the addon.
 
 ### Source Code
 
@@ -117,16 +148,16 @@ specs/010-join-marker-gate/
 Lite Lobby/scripts/game/
 ├── Modded/LL_M_SCR_MapMarkerManagerComponent.c   # join snapshot filter
 └── Core/
-    ├── LL_LobbyPlayerComponent.c                 # comments only
-    └── LL_LobbyManager.c                         # comment only
+    ├── LL_LobbyPlayerComponent.c                 # request, answer, client triggers
+    └── LL_LobbyManager.c                         # slot push removed
 
 docs/src/content/docs/
 ├── changelog.mdx           # 1.2.1 line
 └── ru/changelog.mdx
 ```
 
-**Structure Decision**: the change stays in the modded marker manager that already holds
-the live gate.
+**Structure Decision**: the snapshot filter stays in the modded marker manager; the
+request and answer live in the player component, the only client-server channel.
 
 ## Complexity Tracking
 

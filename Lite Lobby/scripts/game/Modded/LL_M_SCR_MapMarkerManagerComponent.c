@@ -3,8 +3,8 @@
 // without ever re-sending, so a switching player would lose every faction marker until
 // reconnect. The dedicated server keeps every marker (the receipt filter only runs on
 // machines with UI). A listen host prunes its own arrays when the host switches.
-// The join snapshot has no recipient, so it carries only markers with no side; a side's
-// existing markers reach a player when a slot gives them that side (SyncFactionMarkers_S).
+// The join snapshot has no recipient, so it carries only markers with no side; a player's
+// game asks for its side's existing markers (LL_LobbyPlayerComponent.RpcAsk_SideMarkers).
 
 modded class SCR_MapMarkerManagerComponent
 {

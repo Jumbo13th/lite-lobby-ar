@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-12
 
-**Status**: Draft
+**Status**: Draft, revised 2026-12-12 after review (see the end of Current State)
 
 **Input**: User description: "A player who joins or reconnects must never receive or see another side's player-placed map markers. Reported: a reconnecting player sees enemy markers for a few seconds, then they disappear. Fix it on the server: what a joining player receives carries only markers that belong to no side; a player's own side's markers arrive when their slot is assigned; a player with no slot sees no side's markers."
 
@@ -42,6 +42,23 @@ mission-maker markers and map lines are either hidden or never sent.
 Decided by the operator on 2026-12-12: the fix is on the server, so another side's
 markers never reach a player's machine at all; a player with no slot sees no side's
 markers, which is what the August change intended.
+
+A review of the first version found that, once the join copy no longer carries side
+markers, the send at slot assignment must be reliable on its own, and it is not:
+
+- A slot is not the only way to get a side. A Game Master who places a character for a
+  player gives that player the character's side, and the game's save system restores a
+  player's side on a session resume. Neither sends any markers.
+- On a session resume the slot, and with it the send, comes while the player's game is
+  still connecting. Something sent to a player before their game has loaded can be lost,
+  and nothing sends it again.
+- On a side switch the new side's markers can reach the player before their game knows
+  the new side; the game then discards them as another side's markers, and the player is
+  left without their side's markers. This was possible before this feature.
+
+Revised by the operator on 2026-12-12: the player's game asks for its side's markers
+once it has loaded and every time its side changes, and the server answers with the
+side it holds for that player.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -123,6 +140,8 @@ everyday marker actions before and after the change and compare.
 4. **Given** markers of a player's side exist, **When** that player holds the key that
    shows marker ages, **Then** each marker shows the same age it would have shown
    without a reconnect.
+5. **Given** a player of side A, **When** a Game Master places a character of side B for
+   them, **Then** they see all of side B's markers and none of side A's.
 
 ---
 
@@ -134,6 +153,12 @@ everyday marker actions before and after the change and compare.
   their slot is given back, and no side's markers if it is not.
 - A Game Master or admin without a slot sees no side's markers, as already holds today
   for markers placed after they joined.
+- A Game Master places a character of another side for a player: the player gets that
+  side's markers and loses the old side's.
+- The side's markers reach the player before their game knows the new side: the player
+  still ends up with all of them.
+- A player switches sides several times within a few seconds: they end up with the
+  last side's markers only.
 - A side with many markers (each player may place up to 100): the reconnecting player
   receives each of their side's markers once.
 - A listen host: the host's own markers and lists are unchanged; only what is sent to
@@ -147,19 +172,23 @@ everyday marker actions before and after the change and compare.
 
 - **FR-001**: What a player receives at the moment they join MUST contain no marker that
   belongs to a side; it MUST still contain every marker that belongs to no side.
-- **FR-002**: When a player is given a slot (taking one, getting it back on reconnect, or
-  claiming it after a session resume), they MUST receive every marker of that slot's
-  side that exists at that moment, restored ones included, with its position, icon,
-  colour, text, author and age unchanged.
+- **FR-002**: Whenever a player has a side, however they got it (taking a slot, getting
+  it back on reconnect, claiming it after a session resume, a Game Master placing a
+  character for them, the game restoring it), they MUST end up holding every marker of
+  that side that exists, restored ones included, with its position, icon, colour, text,
+  author and age unchanged. This MUST hold when the side was given while their game was
+  still loading, and after any number of side switches.
 - **FR-003**: A player with no slot MUST see no marker that belongs to a side, on the
   briefing map, the in-game map and the spectator map, however and whenever they joined.
 - **FR-004**: A player with a slot MUST never see, at any moment, a marker of another
   side.
 - **FR-005**: Placing, editing and deleting markers, switching sides, the per-player
   marker limit and the server's marker log MUST behave as today.
-- **FR-006**: The change MUST add nothing to the network: no new replicated value, no new
-  message, no new setting. The amount of marker data sent to a joining or reconnecting
-  player MUST NOT grow.
+- **FR-006**: The change MUST add no new replicated value and no new setting. It adds one
+  request from a player to the server, naming the side whose markers the player wants;
+  the server answers it only when that is the side it holds for the player, and the
+  request replaces the server's own send at slot assignment. The amount of marker data
+  sent to a joining or reconnecting player MUST NOT grow.
 - **FR-007**: On a listen host, the host's own markers MUST be unaffected.
 
 ## Success Criteria *(mandatory)*
@@ -176,13 +205,15 @@ everyday marker actions before and after the change and compare.
 - **SC-003**: Markers that belong to no side are seen by 100 % of players, with or
   without a slot, whenever they joined.
 - **SC-004**: Every check in User Story 3 gives the same result before and after the
-  change.
+  change, except scenario 5, which holds after it.
+- **SC-005**: After 4 side switches in a row in briefing, the player holds 100 % of the
+  last side's markers and none of the others.
 
 ## Assumptions
 
-- A player gets a side only by being given a slot by the lobby, and every way of being
-  given a slot already sends that player their side's markers. This was checked in the
-  current code; the plan confirms it holds for every path.
+- A player's game can tell when its own side changes and can ask the server for that
+  side's markers; the server knows which side it holds for each player. The plan names
+  the official events this rests on.
 - What a player receives at join is the same for every joining player and cannot be
   tailored to the player; the plan confirms this from the official scripts.
 - Players who reconnect today receive their own side's markers twice (once at join, once

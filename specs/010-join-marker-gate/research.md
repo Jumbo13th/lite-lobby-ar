@@ -70,22 +70,30 @@ in a game update would corrupt the snapshot silently.
 
 ## R4. Does every way of getting a side deliver that side's markers?
 
-**Decision**: Yes for the lobby. No new delivery path is needed.
+**Decision** (revised after review): No. Delivery moves to a request from the player's
+game (R10).
 
 **Rationale**:
 
-- In Lite Lobby a side is set only by `LL_LobbyManager.SetPlayerEngineFaction_S`, called
-  from `TakeSlot_S` (which also serves `ReconnectPlayer`), `ClaimResumedSlot_S` (session
-  resume) and `LeaveSlot_S` (side cleared). Whenever it sets a side that differs from the
-  current one, it calls `LL_LobbyPlayerComponent.SyncFactionMarkers_S`, which sends every
-  stored marker of that side, the disabled list and restored markers included
-  (`LL_GetStaticMarkersOfFaction`).
-- A reconnecting or joining player's controller is new and has no side, so the slot
-  assignment always counts as a change and always sends.
-- A marker sent this way carries the same fields as the snapshot entry, the timestamp
+- Lite Lobby sets a side in `LL_LobbyManager.SetPlayerEngineFaction_S` (from `TakeSlot_S`,
+  which also serves `ReconnectPlayer`, from `ClaimResumedSlot_S` and from `LeaveSlot_S`),
+  and that was the only place that sent a side's markers (`SyncFactionMarkers_S`).
+- The official scripts set a player's side in other places too, all through
+  `SCR_PlayerFactionAffiliationComponent.SetFaction_S`:
+  - `SCR_PlacingEditorComponent.UpdatePlayerFactionFromEditableEntity`: a Game Master
+    placing a character for a player;
+  - `SCR_PlayerFactionAffiliationComponentSerializer.Deserialize`: the save system
+    restoring a player's side (in the stock `Configuration/PlayerController.conf`; Lite
+    Lobby disables the controller's own serializer but not this one). If it runs before
+    the slot claim, `SetPlayerEngineFaction_S` sees no change and returns early;
+  - `SCR_PossessSpawnHandlerComponent.OnFinalizeDone_S` (a possession spawn of another
+    side's character).
+  `SCR_ReconnectComponent.ApplyData` also sets the side, but Lite Lobby's override of
+  `HandlePlayerDisconnect` stores no reconnect data, so it never runs.
+- A marker sent per player carries the same fields as the snapshot entry, the timestamp
   for the age display included (`SCR_MapMarkerBase.Extract`).
-- Today a reconnecting player receives their own side's markers twice: in the snapshot
-  and again from `SyncFactionMarkers_S`. After the change, once.
+- Before this feature a reconnecting player received their own side's markers twice (in
+  the snapshot and again from `SyncFactionMarkers_S`); now once.
 
 **Pre-existing, out of scope**: vanilla `SCR_PlayerFactionAffiliationComponent` still
 accepts a faction request from the owning client (`Rpc_RequestFaction_S`, checked only by
@@ -125,3 +133,70 @@ the reported case no longer reaches it; a side switch with a map open still does
   (`LL_M_SCR_MapMarkerSyncComponent.LL_CanEditSharedMarkers`). SC-003 is checked on a
   mission that has such markers, if one exists, and otherwise by reading the filter: it
   removes only markers whose faction flags are not 0.
+
+## R8. Can a send at connect time be lost?
+
+**Decision**: Treat it as possible. Nothing is sent to a player before their game asks.
+
+**Rationale**:
+
+- The official documentation: "Once streamed in, proxy starts receiving state updates and
+  it can send and receive RPCs." Nothing says calls made before that are kept.
+- `ClaimResumedSlot_S` runs inside `OnPlayerConnected` (and `OnPlayerAuditSuccess`), so a
+  session-resume claim sent the markers while the player's game was still connecting.
+  The ordinary reconnect waits only 500 ms.
+- Lite Lobby already met this once: connect-time name broadcasts raced a joining
+  client's stream-in of the manager, so the roster is now pulled by the client when its
+  lobby opens (`LL_LobbyPlayerComponent.AskSyncRoster`).
+- Before this feature the join snapshot covered a lost send; after it, nothing does.
+
+## R9. Which "own side" decides whether a received marker is kept?
+
+**Decision**: The faction manager's player list, so the player's game asks when that list
+changes for it.
+
+**Rationale**:
+
+- A player's side exists twice on the client, replicated separately: on the controller
+  (`SCR_PlayerFactionAffiliationComponent`, raising `OnFactionChanged`, which drives the
+  vanilla purge `RemoveMarkersOfOtherFactions`) and in `SCR_FactionManager`'s replicated
+  player list (`m_aPlayerFactionInfo`), which `SGetLocalPlayerFaction` reads.
+- Vanilla's receipt filter (`OnAddSynchedMarker`, `:548-560`) and Lite Lobby's own drop
+  both read `SGetLocalPlayerFaction`. Lite Lobby's trusted add (`LL_AddTrustedMarker`)
+  skips only Lite Lobby's drop, then calls vanilla, which discards a marker of any side
+  other than the one in the list. A marker arriving before the list shows the new side
+  is lost; the server push at slot assignment allowed exactly that.
+- On the client the list raises no event of its own; its update calls
+  `OnPlayerFactionCountChanged`, which raises `GetOnPlayerFactionCountChanged()` for the
+  sides whose count changed. A player's own side change always changes two counts (or
+  one, from or to no side).
+- The controller-side purge can still land after an answer (the two values arrive in no
+  fixed order) and remove the asked side's markers, for example on a leave followed by a
+  retake of the same side; the player's game then asks again.
+
+## R10. Delivery on request
+
+**Decision**:
+
+- The player's game keeps the side it last asked for. It compares it with
+  `SGetLocalPlayerFaction()` when its controller is ready (`CheckAndOpenLobby`), on
+  every `GetOnPlayerFactionCountChanged()` and one frame after its controller's
+  `OnFactionChanged`, which forgets the last ask unless the purge kept that side. On a
+  difference it records the new side and, if there is one, sends
+  `RpcAsk_SideMarkers(factionIndex)`.
+- The server answers only when `factionIndex` is the side it holds for that player
+  (`SCR_FactionManager.SGetPlayerFaction`), with every stored marker of that side
+  (`SyncFactionMarkers_S`). A stale ask is ignored; the newer one follows.
+- The push in `SetPlayerEngineFaction_S` is removed. Markers placed later still reach
+  each player of the side at once (`OnAskAddStaticMarker`); a copy that is dropped or
+  already held is covered by the id check and the next answer.
+- No server-side throttle, as for the roster pull (`RpcAsk_SyncRoster`): an honest game
+  asks once per side change, and a request only ever returns the asker's own side.
+- Listen host: the host's own game holds every marker and never asks.
+
+**Alternatives considered**:
+
+- Push from the server's side-change event (`SCR_FactionManager.GetOnPlayerFactionChanged_S`):
+  covers every way of getting a side, but not the connect-time loss (R8) nor the receipt
+  race (R9).
+- Keep the slot push and add the server event: same gaps, two sends per slot change.
