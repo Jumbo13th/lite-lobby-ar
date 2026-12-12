@@ -79,8 +79,9 @@ Post-design re-check (after Phase 1): unchanged, all pass. No complexity to just
 
 - `UpdateForState`: SLOTSELECTION or BRIEFING → `Show`, anything else → `Hide`. The retry
   counter reset goes.
-- `Show`: unchanged guards (not on a dedicated server, state re-read, no camera while the
-  player controls an entity); if the camera exists, nothing to do. Spawns the camera at
+- `Show`: guards on a dedicated server and on a player who controls an entity; the
+  game-state re-read goes, since `Show` is now reached only from `UpdateForState` in slot
+  selection or briefing. If the camera exists, nothing to do. Spawns the camera at
   the placement, disables input, makes it current, hooks the Game Master close, starts
   `KeepLobbyKeysAlive`, logs `[LL_Lobby] Lobby camera placed at <x, y, z>` (FR-010; the
   placement is now also the final position).
