@@ -1,36 +1,29 @@
-// Client-local static camera for the pre-game stages. Nobody is possessed before GAME
-// and the engine registers no camera, so the view and the audio listener sit at the
-// engine's default, which on some terrains is under the sea. Input is disabled: a
-// flyable camera during slotting is free reconnaissance. Uses the spectator camera
-// prefab (no RplComponent); deleted when GAME starts.
+// Client-local static camera for the pre-game stages, deleted when GAME starts. Without
+// it the view and the audio listener sit at an engine default, under the sea on some
+// terrains. It stands outside the world because the server sends a player without a body
+// whatever lies within streaming reach of their camera. Input is disabled: a flyable
+// camera during slotting is free reconnaissance. Uses the spectator camera prefab (no
+// RplComponent).
 class LL_LobbyCamera
 {
-	// Pulled back so the surroundings are in frame rather than the top of the head.
-	protected static const float UNIT_HEIGHT = 30.0;
-	protected static const float UNIT_DISTANCE = 40.0;
+	// The game's own limit for the Game Master camera beyond the world box; from there every
+	// point of the world lies beyond the default streaming reach of 1500 m.
+	protected static const float OUT_OF_REACH_MARGIN = 2000.0;
 
-	// Fallback over the middle of the world; high enough to clear any terrain.
+	// Clears any terrain and keeps the listener above the sea.
 	protected static const float WORLD_HEIGHT = 300.0;
-	protected static const float WORLD_LOOK_AHEAD = 600.0;
-
-	// Slots arrive by replication shortly after the join.
-	protected static const int AIM_RETRIES = 5;
-	protected static const int AIM_RETRY_MS = 2000;
 
 	// Keys that make sense with no character while no menu is open. Defined in
 	// Configs/System/chimeraInputCommon.conf.
 	protected static const string INPUT_CONTEXT = "LL_LobbyCameraContext";
 
 	protected LL_SpectatorCamera m_Camera;
-	protected int m_iAimRetries;
-	protected bool m_bAimedAtUnit;
 
 	// GAME and DEBRIEFING belong to the character or the spectator camera.
 	void UpdateForState(SCR_EGameModeState state)
 	{
 		if (state == SCR_EGameModeState.SLOTSELECTION || state == SCR_EGameModeState.BRIEFING)
 		{
-			m_iAimRetries = 0;
 			Show();
 		}
 		else
@@ -44,23 +37,11 @@ class LL_LobbyCamera
 		if (RplSession.Mode() == RplMode.Dedicated)
 			return;
 
-		// A retry can land after the round started; the state is re-read.
-		LL_GameModeCoop gameMode = LL_GameModeCoop.GetInstance();
-		if (!gameMode)
-			return;
-
-		SCR_EGameModeState state = gameMode.GetState();
-		if (state != SCR_EGameModeState.SLOTSELECTION && state != SCR_EGameModeState.BRIEFING)
-			return;
-
 		if (SCR_PlayerController.GetLocalControlledEntity())
 			return;
 
 		if (m_Camera)
-		{
-			Aim();
 			return;
-		}
 
 		// The spectator prefab has the same requirements and is already assigned on the
 		// game mode entity.
@@ -117,14 +98,10 @@ class LL_LobbyCamera
 		GetGame().GetCallqueue().CallLater(KeepLobbyKeysAlive, 0, true);
 
 		Print(string.Format("[LL_Lobby] Lobby camera placed at %1", transform[3].ToString()), LogLevel.NORMAL);
-
-		if (!m_bAimedAtUnit)
-			RetryAim();
 	}
 
 	void Hide()
 	{
-		GetGame().GetCallqueue().Remove(Show);
 		GetGame().GetCallqueue().Remove(KeepLobbyKeysAlive);
 		GetGame().GetCallqueue().Remove(RestoreAfterEditor);
 
@@ -158,45 +135,8 @@ class LL_LobbyCamera
 		GetGame().GetInputManager().ActivateContext(INPUT_CONTEXT);
 	}
 
-	// Re-aim once slots have replicated; the camera only moves.
-	protected void RetryAim()
-	{
-		if (m_iAimRetries >= AIM_RETRIES)
-			return;
-
-		m_iAimRetries++;
-		GetGame().GetCallqueue().CallLater(Show, AIM_RETRY_MS, false);
-	}
-
-	protected void Aim()
-	{
-		if (m_bAimedAtUnit)
-			return;
-
-		vector transform[4];
-		BuildTransform(transform);
-		m_Camera.SetWorldTransform(transform);
-
-		if (!m_bAimedAtUnit)
-			RetryAim();
-	}
-
-	// Above a playable character: dry land by definition. The middle of the world is
-	// often open sea.
 	protected void BuildTransform(out vector transform[4])
 	{
-		IEntity unit = FindAnySlotEntity();
-		if (unit)
-		{
-			vector unitPos = unit.GetOrigin();
-			vector from = unitPos + Vector(0, UNIT_HEIGHT, 0) - Vector(0, 0, UNIT_DISTANCE);
-			LL_SpectatorCamera.LookAt(from, unitPos, transform);
-			m_bAimedAtUnit = true;
-			return;
-		}
-
-		m_bAimedAtUnit = false;
-
 		BaseWorld world = GetGame().GetWorld();
 		if (!world)
 		{
@@ -207,32 +147,14 @@ class LL_LobbyCamera
 		vector mins, maxs;
 		world.GetBoundBox(mins, maxs);
 
+		float x = mins[0] - OUT_OF_REACH_MARGIN;
+		float z = mins[2] - OUT_OF_REACH_MARGIN;
+		vector from = Vector(x, Math.Max(world.GetSurfaceY(x, z), 0) + WORLD_HEIGHT, z);
+
 		vector centre = (mins + maxs) * 0.5;
-		float groundY = Math.Max(world.GetSurfaceY(centre[0], centre[2]), 0);
+		vector to = Vector(centre[0], Math.Max(world.GetSurfaceY(centre[0], centre[2]), 0), centre[2]);
 
-		vector from = Vector(centre[0], groundY + WORLD_HEIGHT, centre[2]);
-		vector to = Vector(centre[0], groundY, centre[2] + WORLD_LOOK_AHEAD);
 		LL_SpectatorCamera.LookAt(from, to, transform);
-	}
-
-	// Pre-placed playables are part of the loaded world on every machine.
-	protected IEntity FindAnySlotEntity()
-	{
-		LL_LobbyManager lobbyManager = LL_LobbyManager.GetInstance();
-		if (!lobbyManager)
-			return null;
-
-		foreach (LL_SlotData slot : lobbyManager.GetSlots())
-		{
-			if (slot.IsDestroyed())
-				continue;
-
-			IEntity entity = lobbyManager.ResolveSlotEntity(slot.m_iRplId);
-			if (entity)
-				return entity;
-		}
-
-		return null;
 	}
 
 	protected void OnEditorClosed()
